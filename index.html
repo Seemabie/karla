@@ -607,16 +607,20 @@ function lean(x, y) { if (calmMotion) return; tx = Math.max(-1, Math.min(1, x));
 let restB = null, lastShake = 0;
 const onTilt = e => { if (e.gamma === null || e.beta === null) return; const b = e.beta, g = e.gamma; restB = restB === null ? b : restB + (b - restB) * .01; const land = innerWidth > innerHeight; lean((land ? b - restB : g) / 28, (land ? g : b - restB) / 28); };
 const onShake = e => { const a = e.accelerationIncludingGravity; if (!a) return; const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0); if (Math.abs(m - 9.8) > 13 && performance.now() - lastShake > 900) { lastShake = performance.now(); if (STORY[step].world === 'city' && !busy) go(step + 1); else swirl(); } };
+// Tilt and shake work only on phones that allow it without asking. This page never shows a permission popup.
 let motionOn = false;
-function motion() { if (motionOn) return; motionOn = true; const on = () => { addEventListener('deviceorientation', onTilt); addEventListener('devicemotion', onShake); };
-  try { const D = window.DeviceOrientationEvent, M = window.DeviceMotionEvent; if (D && D.requestPermission) { D.requestPermission().then(r => { if (r === 'granted') on(); }).catch(() => {}); if (M && M.requestPermission) M.requestPermission().catch(() => {}); } else on(); } catch (e) {} }
+function motion() { if (motionOn) return; motionOn = true; const asks = E => E && typeof E.requestPermission === 'function'; if (asks(window.DeviceOrientationEvent) || asks(window.DeviceMotionEvent)) return; addEventListener('deviceorientation', onTilt); addEventListener('devicemotion', onShake); }
 let hushT = 0;
 function pet() { g3.pet(); woof(); const [x, y] = g3.dogScreen(), b = $('bark'); b.textContent = PET[petN++ % PET.length]; b.classList.add('on'); const w = b.offsetWidth; b.style.transform = `translate(${Math.max(10, Math.min(W - w - 10, x - w * .25))}px,${Math.max(8, y - b.offsetHeight - 12)}px)`; hushT = clock + 1.7; }
 const hush = () => $('bark').classList.remove('on');
 
 /* ---------- sound: a small music box, made here, no files ---------- */
 let ac = null, out = null, muted = false, tune = null, beat = 0, nextAt = 0, noise = null;
-function unlock() { motion(); if (ac) { if (ac.state === 'suspended') ac.resume(); return; } try { ac = new (window.AudioContext || window.webkitAudioContext)(); out = ac.createGain(); out.gain.value = .5; const d = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain(); d.delayTime.value = .27; fb.gain.value = .28; wet.gain.value = .22; out.connect(ac.destination); out.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(ac.destination); const n = ac.createBuffer(1, ac.sampleRate * .3, ac.sampleRate), a = n.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; noise = n; } catch (e) { ac = null; } }
+const LOUD = 3.4; // overall volume
+const wake = () => { if (ac && !document.hidden && ac.state !== 'running') { const p = ac.resume(); if (p && p.catch) p.catch(() => {}); } };
+function unlock() { sound(); motion(); }
+function sound() { if (ac) { wake(); return; } try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // iPhone: play even when the side switch is on silent
+  try { ac = new (window.AudioContext || window.webkitAudioContext)(); out = ac.createGain(); out.gain.value = muted ? 0 : LOUD; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -14; lim.knee.value = 10; lim.ratio.value = 8; lim.attack.value = .004; lim.release.value = .18; lim.connect(ac.destination); const d = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain(); d.delayTime.value = .27; fb.gain.value = .28; wet.gain.value = .22; out.connect(lim); out.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(lim); const n = ac.createBuffer(1, ac.sampleRate * .3, ac.sampleRate), a = n.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; noise = n; wake(); } catch (e) { ac = null; } }
 const hz = m => 440 * Math.pow(2, (m - 69) / 12);
 function note(f, at, len, vol, type = 'sine', to) { if (!ac || muted) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, at); if (to) o.frequency.exponentialRampToValueAtTime(to, at + len); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .005); g.gain.exponentialRampToValueAtTime(.0004, at + len); o.connect(g).connect(out); o.start(at); o.stop(at + len + .02); }
 const pluck = (m, at, v = .13) => { note(hz(m), at, 1.1, v); note(hz(m) * 2.99, at, .35, v * .3); note(hz(m) * 5.4, at, .12, v * .12); };
@@ -631,9 +635,10 @@ const TUNES = {
 };
 function music(w) { const n = w === 'beach' || w === 'kitchen' ? 'sun' : w === 'box' ? null : 'box'; if (tune === n) return; tune = n; beat = 0; if (ac) nextAt = ac.currentTime + .7; }
 function sched() { if (!ac || !tune || ac.state !== 'running') return; const T2 = TUNES[tune]; if (nextAt < ac.currentTime - .5) nextAt = ac.currentTime + .05; while (nextAt < ac.currentTime + .2) { const i = beat % T2.mel.length, m = T2.mel[i]; if (m) pluck(m, nextAt, .075); if (i % T2.per === 0) note(hz(T2.bass[i / T2.per | 0]), nextAt, .8, .11, 'triangle'); if (T2.per === 6 && (i % 6 === 2 || i % 6 === 4)) pluck(T2.bass[i / 6 | 0] + 16, nextAt, .025); if (T2.shake) shaker(nextAt, i % 4 === 0 ? .055 : .024); beat++; nextAt += T2.b; } }
-$('mute').onclick = () => { unlock(); muted = !muted; $('mute').setAttribute('aria-pressed', muted); $('waves').setAttribute('d', muted ? 'M16 9.5l5 5M21 9.5l-5 5' : 'M15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11'); if (out) out.gain.value = muted ? 0 : .5; };
+$('mute').onclick = () => { unlock(); muted = !muted; $('mute').setAttribute('aria-pressed', muted); $('waves').setAttribute('d', muted ? 'M16 9.5l5 5M21 9.5l-5 5' : 'M15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11'); if (out) out.gain.value = muted ? 0 : LOUD; };
 $('back').onclick = () => go(Math.max(0, step - 1));
-document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
+document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : wake(); });
+['pointerup', 'touchend', 'click'].forEach(k => addEventListener(k, () => { if (step || busy) wake(); }, true)); // any tap brings the sound back
 addEventListener('keydown', e => { if ($('big').open || busy) return; if (e.key === 'ArrowRight' && STORY[step].button) go(step + 1); if (e.key === 'ArrowLeft' && step) go(step - 1); });
 
 /* ---------- the loop ---------- */
